@@ -1,3 +1,5 @@
+import { AssistWalkerSharp } from "@mui/icons-material";
+import { AsyncLock } from "../utils/lock";
 import { getData, setData } from "./storage";
 
 // --- 1. TYPE DEFINITIONS ---
@@ -28,22 +30,23 @@ interface CompletedDownload {
 const DOWNLOAD_QUEUE_KEY = "download_queue";
 const COMPLETED_DOWNLOADS_KEY = "completed_downloads";
 
+const lock = new AsyncLock();
 // --- 2. STORAGE FUNCTIONS ---
 
 async function getDownloadQueue(): Promise<DownloadQueueItem[]> {
-    return await getData<DownloadQueueItem[]>(DOWNLOAD_QUEUE_KEY, []);
+  return await lock.withLock(async () => await getData<DownloadQueueItem[]>(DOWNLOAD_QUEUE_KEY, []))
 }
 
 async function saveDownloadQueue(queue: DownloadQueueItem[]) {
-    await setData<DownloadQueueItem[]>(DOWNLOAD_QUEUE_KEY, queue);
+  await lock.withLock(async () => await setData<DownloadQueueItem[]>(DOWNLOAD_QUEUE_KEY, queue))
 }
 
 async function getCompletedDownloads(): Promise<CompletedDownload[]> {
-    return await getData<CompletedDownload[]>(COMPLETED_DOWNLOADS_KEY, []);
+  return await lock.withLock(async () => await getData<CompletedDownload[]>(COMPLETED_DOWNLOADS_KEY, []))
 }
 
 async function saveCompletedDownloads(completed: CompletedDownload[]) {
-    await setData<CompletedDownload[]>(COMPLETED_DOWNLOADS_KEY, completed);
+  await lock.withLock(async () => await setData<CompletedDownload[]>(COMPLETED_DOWNLOADS_KEY, completed))
 }
 
 export { DownloadQueueItem, DownloadState, getDownloadQueue, saveDownloadQueue, CompletedDownload, getCompletedDownloads, saveCompletedDownloads };

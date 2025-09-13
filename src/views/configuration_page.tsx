@@ -7,6 +7,7 @@ import {
 import { ArrowUpward, ArrowDownward, Delete, Add, Save, Restore } from '@mui/icons-material';
 import { defaultConfig, ExtensionConfig, CloudType, CloudMap } from '../models/configuration';
 import { saveConfig, loadConfig } from '../listeners/configuration_listener';
+import { Checkbox, FormControlLabel } from '@mui/material';
 
 const ConfigurationPage: React.FC = () => {
   const [config, setConfig] = useState<ExtensionConfig>(defaultConfig);
@@ -96,6 +97,13 @@ const ConfigurationPage: React.FC = () => {
           </FormControl>
           <Button variant="contained" onClick={handleCloudAdd} startIcon={<Add />} disabled={!newCloud}>Add</Button>
         </Box>
+      </Paper>
+
+      <Paper sx={{ p: 2, mb: 2 }}>
+        <FormControlLabel
+          control={<Checkbox checked={config.useXDM} onChange={(e) => handleConfigChange('useXDM', e.target.checked)} />}
+          label="Use Xtreme Download Manager (XDM)"
+        />
       </Paper>
 
       <Paper sx={{ p: 2, mb: 2 }}>

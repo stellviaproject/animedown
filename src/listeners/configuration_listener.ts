@@ -14,7 +14,7 @@ const configListener = async (message: Message<ExtensionConfig>) => {
 }
 
 const saveConfig = async (config: ExtensionConfig) => {
-  await browser.runtime.sendMessage<Message<ExtensionConfig>>({type: LoadConfigMessage, value: config})
+  await browser.runtime.sendMessage<Message<ExtensionConfig>>({type: SaveConfigMessage, value: config})
 }
 
 const loadConfig = async () => {

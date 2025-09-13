@@ -15,7 +15,7 @@ class UtilDownloader {
     ): Promise<number> {
         this.controller = new AbortController();
         let retries = 0;
-        const maxRetries = 10;
+        const maxRetries = 100;
 
         // Determine starting byte from already stored data
         const bytesReceived = await getStoredSize(itemId);
