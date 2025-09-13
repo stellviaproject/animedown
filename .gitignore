@@ -1,0 +1,6 @@
+node_modules/
+package-lock.json
+dist/
+prompt.txt
+traducir.txt
+traducir_es.txt

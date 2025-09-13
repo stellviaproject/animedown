@@ -1,0 +1,337 @@
+import { getConfig } from "../models/configuration";
+import { getScrapeQueue, saveScrapeQueue } from "../models/scrape";
+import { AnimeSource, EpisodeSource } from "../models/source";
+import { CloudType } from "../models/configuration";
+import { Message } from "../utils/interfaces";
+import { checkup_api_mega, get_streamtape_url, get_streamwish_url } from "../utils/clouds";
+import { addUrlToDownloadQueue } from "./download_listeners";
+import { AbortError, AbortOptions } from "../utils/navigator";
+
+
+// --- MESSAGE TYPES ---
+const ScrapeAndDownloadMessage = "ScrapeAndDownloadMessage";
+const ScrapeQueueUpdateMessage = "ScrapeQueueUpdateMessage";
+const GetScrappingQueueMessage = "GetScrappingQueueMessage";
+const StartScrappingQueueMessage = "StartScrappingQueueMessage";
+const IsScrappingActiveMessage = "IsScrappingActiveMessage";
+const DeleteScrapeItemMessage = "DeleteScrapeItemMessage";
+const CancelScrapeItemMessage = "CancelScrapeItemMessage";
+const RetryScrapeItemMessage = "RetryScrapeItemMessage";
+
+let isProcessing = false;
+const activeScrapes = new Map<string | number, AbortController>();
+
+// --- MESSAGE LISTENER ---
+const scrappeListener = async (message: Message<any>) => {
+    switch (message.type) {
+        case ScrapeAndDownloadMessage:
+            const sources = message.value as (AnimeSource | EpisodeSource)[];
+            const queue = await getScrapeQueue();
+            queue.push(...sources);
+            await saveScrapeQueue(queue);
+            await sendQueueUpdate();
+            processQueue();
+            return true;
+
+        case GetScrappingQueueMessage:
+            return await getScrapeQueue();
+
+        case StartScrappingQueueMessage:
+            processQueue();
+            return true;
+
+        case IsScrappingActiveMessage:
+            return isProcessing;
+
+        case DeleteScrapeItemMessage:
+            await handleDelete(message.value.id);
+            return true;
+
+        case CancelScrapeItemMessage:
+            await handleCancel(message.value.id);
+            return true;
+
+        case RetryScrapeItemMessage:
+            await handleRetry(message.value.id);
+            return true;
+
+        default:
+    }
+};
+
+// --- UTILS & EXPORTED FUNCTIONS ---
+
+const sendQueueUpdate = async () => {
+    try {
+        const queue = await getScrapeQueue();
+        await browser.runtime.sendMessage({ type: ScrapeQueueUpdateMessage, value: queue });
+    } catch (error) { 
+        // This can fail if no UI is open, which is fine.
+    }
+};
+
+const listenScrapeQueueProgress = (onUpdate: (p: (AnimeSource | EpisodeSource)[]) => Promise<void>): (() => void) => {
+    const listener = (message: Message<(AnimeSource | EpisodeSource)[]>) => {
+        if (message.type === ScrapeQueueUpdateMessage) {
+            onUpdate(message.value)
+        }
+    }
+    browser.runtime.onMessage.addListener(listener)
+    return () => (browser.runtime.onMessage.removeListener(listener))
+}
+
+// Reset status on startup
+(async () => {
+    const queue = await getScrapeQueue();
+    for (const source of queue) {
+        if (source.status === 'scraping') source.status = 'pending';
+        if ('episodes' in source) {
+            for (const ep of source.episodes) {
+                if (ep.status === 'scraping') {
+                    ep.status = 'pending';
+                }
+            }
+        }
+    }
+    await saveScrapeQueue(queue)
+})();
+
+function scrapeAndDownload(sources: (AnimeSource | EpisodeSource)[]) {
+    browser.runtime.sendMessage<Message<(AnimeSource | EpisodeSource)[]>>({ type: ScrapeAndDownloadMessage, value: sources })
+}
+
+const getScrappingQueueFromListener = async () => {
+    return browser.runtime.sendMessage<Message, (AnimeSource|EpisodeSource)[]>({type: GetScrappingQueueMessage})
+}
+
+function startScrapping() {
+    browser.runtime.sendMessage<Message>({ type: StartScrappingQueueMessage });
+}
+
+const isScrapping = async () => {
+    return browser.runtime.sendMessage<Message, boolean>({type: IsScrappingActiveMessage})
+}
+
+function deleteScrapeItem(id: string | number) {
+    browser.runtime.sendMessage<Message>({ type: DeleteScrapeItemMessage, value: { id } });
+}
+
+function cancelScrapeItem(id: string | number) {
+    browser.runtime.sendMessage<Message>({ type: CancelScrapeItemMessage, value: { id } });
+}
+
+function retryScrapeItem(id: string | number) {
+    browser.runtime.sendMessage<Message>({ type: RetryScrapeItemMessage, value: { id } });
+}
+
+// --- ACTION HANDLERS ---
+
+const handleDelete = async (id: string | number) => {
+    handleCancel(id); // Abort any active scrape before deleting
+    let queue = await getScrapeQueue();
+    const initialLength = queue.length;
+
+    queue = queue.filter(source => {
+        if (source.id === id) return false;
+        if ('episodes' in source) {
+            source.episodes = source.episodes.filter(ep => ep.id !== id);
+            return source.episodes.length > 0;
+        }
+        return true;
+    });
+
+    if (queue.length < initialLength) {
+        await saveScrapeQueue(queue);
+        await sendQueueUpdate();
+    }
+};
+
+const handleCancel = async (id: string | number) => {
+    const controller = activeScrapes.get(id);
+    if (controller) {
+        controller.abort();
+        activeScrapes.delete(id);
+    }
+
+    const queue = await getScrapeQueue();
+    const source = queue.find(s => s.id === id);
+    if (!source) return;
+
+    let changed = false;
+    if ('episodes' in source) {
+        source.episodes.forEach(ep => {
+            const epController = activeScrapes.get(ep.id);
+            if (epController) {
+                epController.abort();
+                activeScrapes.delete(ep.id);
+            }
+            if (ep.status === 'pending' || ep.status === 'scraping') {
+                ep.status = 'cancelled';
+                changed = true;
+            }
+        });
+    } else {
+        if (source.status === 'pending' || source.status === 'scraping') {
+            source.status = 'cancelled';
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        await saveScrapeQueue(queue);
+        await sendQueueUpdate();
+    }
+};
+
+const handleRetry = async (id: string | number) => {
+    const queue = await getScrapeQueue();
+    const source = queue.find(s => s.id === id);
+    if (!source) return;
+
+    if ('episodes' in source) {
+        source.status = 'pending';
+        source.episodes.forEach(ep => {
+            if (ep.status === 'failed' || ep.status === 'cancelled') {
+                ep.status = 'pending';
+            }
+        });
+    } else {
+        if (source.status === 'failed' || source.status === 'cancelled') {
+            source.status = 'pending';
+        }
+    }
+    await saveScrapeQueue(queue);
+    await sendQueueUpdate();
+    processQueue();
+};
+
+// --- QUEUE PROCESSING ---
+
+const processQueue = async () => {
+    if (isProcessing) return;
+    isProcessing = true;
+    await sendQueueUpdate();
+
+    try {
+        while (true) {
+            let queue = await getScrapeQueue();
+            const nextScrapable = findNextScrapable(queue);
+            if (!nextScrapable) break;
+
+            const { source, episode } = nextScrapable;
+            const controller = new AbortController();
+            activeScrapes.set(episode.id, controller);
+
+            episode.status = 'scraping';
+            await saveScrapeQueue(queue);
+            await sendQueueUpdate();
+
+            try {
+                const config = await getConfig();
+                const animeTitle = 'episodes' in source ? source.title : undefined;
+                await scrapeEpisode(config.cloudPriority, episode, { signal: controller.signal }, animeTitle);
+                episode.status = 'scraped';
+            } catch (error) {
+                if (error instanceof AbortError || error.name === 'AbortError') {
+                    console.log(`Scraping aborted for episode: ${episode.title}`);
+                    episode.status = 'cancelled';
+                } else {
+                    console.error("Error processing episode:", episode.title, error);
+                    episode.status = 'failed';
+                }
+            } finally {
+                activeScrapes.delete(episode.id);
+            }
+
+            const shouldDelete = ('episodes' in source) 
+                ? source.episodes.every(ep => ep.status === 'scraped' || ep.status === 'cancelled') && !source.episodes.some(ep => ep.status === 'failed')
+                : episode.status === 'scraped';
+
+            if (shouldDelete) {
+                let currentQueue = await getScrapeQueue();
+                const updatedQueue = currentQueue.filter(s => s.id !== source.id);
+                await saveScrapeQueue(updatedQueue);
+            } else {
+                await saveScrapeQueue(queue);
+            }
+
+            await sendQueueUpdate();
+        }
+    } finally {
+        isProcessing = false;
+        await sendQueueUpdate();
+    }
+};
+
+const findNextScrapable = (queue: (AnimeSource | EpisodeSource)[]) => {
+    for (const source of queue) {
+        if (source.status === 'completed' || source.status === 'cancelled') continue;
+        if ('episodes' in source) {
+            for (const episode of source.episodes) {
+                if (episode.status === 'pending') {
+                    return { source, episode };
+                }
+            }
+        } else {
+            if (source.status === 'pending') {
+                return { source, episode: source };
+            }
+        }
+    }
+    return null;
+};
+
+const scrapeEpisode = async (priority: CloudType[], episode: EpisodeSource, options: AbortOptions, animeTitle?: string) => {
+    for (const cloudId of priority) {
+        options.signal?.throwIfAborted();
+        const cloud = episode.clouds.find(c => c.id === cloudId);
+        if (cloud) {
+            try {
+                let downloadUrl: string | undefined;
+                let referer: string | undefined;
+
+                switch (cloud.id) {
+                    case 'nz':
+                        //TODO: abort for mega is still not implemented
+                        if (await checkup_api_mega(cloud.url)) {
+                            downloadUrl = cloud.url;
+                        }
+                        break;
+                    case 'st':
+                        downloadUrl = await get_streamtape_url(cloud.url, options);
+                        break;
+                    case 'sw':
+                        const result = await get_streamwish_url(cloud.url, options);
+                        if (result) {
+                            downloadUrl = result.url;
+                            referer = result.referer;
+                        }
+                        break;
+                }
+
+                if (downloadUrl) {
+                    const folder = animeTitle ? `AnimeDown/${animeTitle}` : 'AnimeDown';
+                    const filename = `${folder}/${episode.title}.mp4`;
+                    await addUrlToDownloadQueue(downloadUrl, filename, referer);
+                    return;
+                }
+            } catch (error) {
+                if (error instanceof AbortError || error.name === 'AbortError') throw error; // Re-throw to be caught by processQueue
+                console.error(`Failed to scrape ${cloud.id} for ${episode.title}:`, error);
+            }
+        }
+    }
+    throw new Error(`Could not find a downloadable link for episode: ${episode.title}`);
+};
+
+export { 
+    scrappeListener, 
+    listenScrapeQueueProgress, 
+    scrapeAndDownload, 
+    getScrappingQueueFromListener, 
+    startScrapping, 
+    isScrapping,
+    deleteScrapeItem,
+    cancelScrapeItem,
+    retryScrapeItem
+};
