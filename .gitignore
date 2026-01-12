@@ -6,3 +6,4 @@ traducir.txt
 traducir_es.txt
 src/utils/anime_loaders.ts
 src/utils/clouds.ts
+src/models/source.ts
