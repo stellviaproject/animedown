@@ -15,45 +15,34 @@ async function sendToXDM(url: string, fileName: string): Promise<void> {
             'Accept': '*/*',
             'Accept-Language': 'en-US,en;q=0.9'
         };
-        var err: Error
-        let initialResponse:Response
-        try {
-            initialResponse = await fetch(url, {
-                method: 'GET',
-                headers: reqHeaders,
-                redirect: 'follow' // Follow redirects to get final URL and headers
-            });
 
-            if (!initialResponse.ok) {
-                err = new Error(`Initial GET request failed with status: ${initialResponse.status}`);
-            }
-        } catch (error) {
-            err = error
-        }
-        let retries = 0
-        while (err && retries < 100) {
+        let initialResponse: Response | null = null;
+        let finalUrl = url;
+        let fetchErr: Error | null = null;
+
+        for (let i = 0; i < 3; i++) {
             try {
-                initialResponse = await fetch(url, {
+                const response = await fetch(url, {
                     method: 'GET',
                     headers: reqHeaders,
-                    redirect: 'follow' // Follow redirects to get final URL and headers
+                    redirect: 'follow'
                 });
-
-                if (!initialResponse.ok) {
-                    err = new Error(`Initial GET request failed with status: ${initialResponse.status}`);
+                if (response.ok) {
+                    initialResponse = response;
+                    finalUrl = response.url;
+                    fetchErr = null;
+                    break;
                 }
-                break
+                fetchErr = new Error(`Initial GET request failed with status: ${response.status}`);
             } catch (error) {
-                err = error
-                retries++
+                fetchErr = error as Error;
             }
-            await sleep(1000*retries)
-        }
-        if (err) {
-            throw err
+            await sleep(1000 * (i + 1));
         }
 
-        const finalUrl = initialResponse.url; // URL after any redirects
+        if (fetchErr) {
+            console.warn("Could not fetch the URL after 100 retries. Sending to XDM without cookies/response headers.", fetchErr);
+        }
 
         // Step 2: Build the text payload for XDM
         const payload: string[] = [];
@@ -65,21 +54,22 @@ async function sendToXDM(url: string, fileName: string): Promise<void> {
             payload.push(`req=${key}:${value}`);
         });
 
-        // Add response headers
-        initialResponse.headers.forEach((value, key) => {
-            payload.push(`res=${key}:${value}`);
-        });
-
-        // Add cookies
-        try {
-            const cookies = await browser.cookies.getAll({ url: finalUrl });
-            cookies.forEach(cookie => {
-                payload.push(`cookie=${cookie.name}:${cookie.value}`);
+        if (initialResponse) {
+            // Add response headers
+            initialResponse.headers.forEach((value, key) => {
+                payload.push(`res=${key}:${value}`);
             });
-        } catch (e) {
-            console.warn("Could not get cookies. This might fail for some downloads. Make sure the 'cookies' permission is in manifest.json.", e);
-        }
 
+            // Add cookies
+            try {
+                const cookies = await browser.cookies.getAll({ url: finalUrl });
+                cookies.forEach(cookie => {
+                    payload.push(`cookie=${cookie.name}:${cookie.value}`);
+                });
+            } catch (e) {
+                console.warn("Could not get cookies. This might fail for some downloads. Make sure the 'cookies' permission is in manifest.json.", e);
+            }
+        }
 
         const payloadString = payload.join('\r\n') + '\r\n';
 

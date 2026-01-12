@@ -1,6 +1,6 @@
 {
     "manifest_version": 2,
-    "name": "Browser Driver",
+    "name": "AnimeDown",
     "version": "1.0",
     "description": "Una extensión para descargar anime usando webscraping",
     "background": {
@@ -17,7 +17,7 @@
         "default_popup": "popup.html",
         "default_icon": "icon.png"
     },
-    "permissions": ["webNavigation", "tabs", "storage", "<all_urls>", "downloads", "downloads.open"],
+    "permissions": ["webNavigation", "tabs", "storage", "<all_urls>", "downloads", "downloads.open", "cookies"],
     "icons": {
         "128": "icon.png"
     }

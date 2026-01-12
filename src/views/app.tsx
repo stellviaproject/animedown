@@ -8,6 +8,7 @@ import OutputPage from './output_page';
 import SourcePage from './source_page';
 import ConfigurationPage from './configuration_page';
 import SavedPage from './saved_page';
+import { CloudPage } from './cloud_page';
 
 // The main UI content, extracted into its own component
 const AppContent: React.FC<{ isTab: boolean }> = ({ isTab }) => {
@@ -101,6 +102,7 @@ const AppContent: React.FC<{ isTab: boolean }> = ({ isTab }) => {
                 >
                     <nav style={{ display: 'inline-flex', whiteSpace: 'nowrap' }}>
                         <Button component={NavLink} to="/source" sx={navButtonSx}>Source</Button>
+                        <Button component={NavLink} to="/cloud" sx={navButtonSx}>Cloud</Button>
                         <Button component={NavLink} to="/saved" sx={navButtonSx}>Saved</Button>
                         <Button component={NavLink} to="/scrapping" sx={navButtonSx}>Scraping</Button>
                         <Button component={NavLink} to="/downloads" sx={navButtonSx}>Downloads</Button>
@@ -113,6 +115,7 @@ const AppContent: React.FC<{ isTab: boolean }> = ({ isTab }) => {
                 <Routes>
                     <Route path="/" element={<Navigate to="/source" />} />
                     <Route path="/source" element={<SourcePage />} />
+                    <Route path="/cloud" element={<CloudPage />} />
                     <Route path="/saved" element={<SavedPage />} />
                     <Route path="/scrapping" element={<ScrappingPage />} />
                     <Route path="/downloads" element={<DownloadPage />} />

@@ -10,8 +10,17 @@ import { scrapeAndDownload } from '../listeners/scrape_listeners';
 const SavedPage: React.FC = () => {
     const [savedSources, setSavedSources] = useState<(AnimeSource | EpisodeSource)[]>([]);
     const [loading, setLoading] = useState(true);
-    const [selectedIds, setSelectedIds] = useState<Set<string | number>>(new Set());
+    // Cargar la selección inicial desde sessionStorage
+    const [selectedIds, setSelectedIds] = useState<Set<string | number>>(() => {
+        const saved = sessionStorage.getItem('saved_selection');
+        return saved ? new Set(JSON.parse(saved)) : new Set();
+    });
     const [searchTerm, setSearchTerm] = useState('');
+
+    // Guardar la selección en sessionStorage cada vez que cambie
+    useEffect(() => {
+        sessionStorage.setItem('saved_selection', JSON.stringify(Array.from(selectedIds)));
+    }, [selectedIds]);
 
     const fetchSavedSources = () => {
         setLoading(true);
@@ -118,6 +127,7 @@ const SavedPage: React.FC = () => {
 
         if (selectedSources.length > 0) {
             scrapeAndDownload(selectedSources);
+            setSelectedIds(new Set()); // Deseleccionar todo después de enviar
         }
     };
 

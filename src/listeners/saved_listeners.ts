@@ -6,7 +6,7 @@ const DeleteSavedSourcesMessage = "DeleteSavedSourcesMessage";
 const SavedSourcesChanged = "SavedSourcesChanged";
 const StateChanged = "StateChanged"
 
-async function sendStateChanged(sender: browser.runtime.MessageSender) {
+async function sendSavedStateChanged(sender: browser.runtime.MessageSender) {
     const isTab = sender.url?.includes('?context=tab');
     if (!isTab) {
         browser.runtime.sendMessage({ type: SavedSourcesChanged }).catch(() => { });
@@ -19,11 +19,11 @@ const savedListener = async (message: Message<Set<string | number>>, sender: bro
     }
     if (message.type === DeleteSavedSourcesMessage) {
         await deleteSavedSources(message.value);
-        await sendStateChanged(sender);
+        await sendSavedStateChanged(sender);
         return true;
     }
     if (message.type === StateChanged) {
-        await sendStateChanged(sender);
+        await sendSavedStateChanged(sender);
         return true;
     }
 };
@@ -46,4 +46,4 @@ const listenSavedSourcesChanges = (callback: () => void): (() => void) => {
     return () => browser.runtime.onMessage.removeListener(listener);
 };
 
-export { savedListener, getSavedSourcesFromListener, deleteSavedSourcesFromListener, listenSavedSourcesChanges };
+export { savedListener, getSavedSourcesFromListener, deleteSavedSourcesFromListener, listenSavedSourcesChanges, sendSavedStateChanged };

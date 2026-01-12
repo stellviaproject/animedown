@@ -1,6 +1,8 @@
+import { sleep } from "./sync";
+
 class AbortError extends DOMException {
-    constructor(message = 'Aborted') {
-        super(message, 'AbortError');
+    constructor(message = "Aborted") {
+        super(message, "AbortError");
     }
 }
 
@@ -39,10 +41,21 @@ interface Tab {
 
 async function openTab(url: string, active: boolean = false): Promise<Tab> {
     const tab = await browser.tabs.create({ url, active });
+    await sleep(500)
     if (tab.id) {
         const newTab = new _Tab(tab.id, url);
-        await newTab.waitNavigation(); // Wait for the tab to finish loading initially
-        return newTab;
+        try {
+            await newTab.waitNavigation(); // Wait for the tab to finish loading initially
+        } catch (error) {
+            //ignore waitNavigation timeout
+        }
+        try {
+            await newTab.evaluate(`console.log("hello tab ${tab.id}!!!")`);
+            return newTab;
+        } catch (error) {
+            newTab.close();
+            throw error;
+        }
     }
     throw new Error("failed to open tab");
 }
@@ -50,8 +63,8 @@ async function openTab(url: string, active: boolean = false): Promise<Tab> {
 class _Tab implements Tab {
     constructor(
         private tabId: number,
-        private _url: string
-    ) { }
+        private _url: string,
+    ) {}
 
     get url(): string {
         return this._url;
@@ -65,7 +78,7 @@ class _Tab implements Tab {
         options?.signal?.throwIfAborted();
         await grantPermission(this.tabId);
         const [result] = await browser.tabs.executeScript(this.tabId, { code: "document.documentElement.outerHTML" });
-        if (typeof result !== 'string') {
+        if (typeof result !== "string") {
             throw new Error("failed to get html");
         }
         return result;
@@ -102,7 +115,7 @@ class _Tab implements Tab {
             } catch (e) {
                 // Ignore errors, which can happen if the page is loading
             }
-            await new Promise(res => setTimeout(res, 500));
+            await new Promise((res) => setTimeout(res, 500));
         }
         throw new Error(`Selector "${selector}" not found after ${timeout}ms`);
     }
@@ -113,7 +126,7 @@ class _Tab implements Tab {
 
         try {
             const tab = await browser.tabs.get(this.tabId);
-            if (tab.status === 'complete') {
+            if (tab.status === "complete") {
                 return;
             }
         } catch (e) {
@@ -123,7 +136,7 @@ class _Tab implements Tab {
         let listener: (tabId: number, changeInfo: { status?: string }) => void;
         const navigationPromise = new Promise<void>((resolve) => {
             listener = (tabId, changeInfo) => {
-                if (tabId === this.tabId && changeInfo.status === 'complete') {
+                if (tabId === this.tabId && changeInfo.status === "complete") {
                     resolve();
                 }
             };
@@ -135,7 +148,7 @@ class _Tab implements Tab {
         });
 
         const abortPromise = new Promise<void>((_, reject) => {
-            options?.signal?.addEventListener('abort', () => {
+            options?.signal?.addEventListener("abort", () => {
                 reject(new AbortError());
             });
         });

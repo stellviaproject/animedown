@@ -1,0 +1,3 @@
+1- No se deseleccionan los elementos cuando se da a Scrape & Download en pestaña save.
+2- Es molesto que todos los elementos ya esten seleccionados en pestaña Source y no haya para deseleccionar todos cuando solo se quiere seleccionar uno.
+3- Al dar en Save desde el popup no se actualiza pestaña Saved.
